@@ -1,0 +1,31 @@
+{
+  "version": "1.0.0",
+  "disclosure_strategy": "3-level-progressive",
+  "always_loaded_base": "pr-diff-gate",
+  "skills": [
+    {
+      "id": "pr-diff-gate",
+      "name": "PR Diff Gate Base",
+      "description": "Defines strict JSON verdict schema (PASS/BLOCK) and BLOCKER vs WARNING severity rules.",
+      "path": ".agents/skills/pr-diff-gate/SKILL.md",
+      "always_load": true,
+      "file_patterns": ["*"]
+    },
+    {
+      "id": "sql-review",
+      "name": "SQL & Spring Data JPA Review",
+      "description": "Detects unbounded findAll() scans, N+1 queries inside loops, and missing pagination limits.",
+      "path": ".agents/skills/sql-review/SKILL.md",
+      "always_load": false,
+      "file_patterns": ["*Repository*.java", "*.sql", "*Dao*.java"]
+    },
+    {
+      "id": "security-review",
+      "name": "Spring Controller Security & IDOR Review",
+      "description": "Detects missing tenant/ownership checks (IDOR), PII logging, and unvalidated external IDs.",
+      "path": ".agents/skills/security-review/SKILL.md",
+      "always_load": false,
+      "file_patterns": ["*Controller*.java", "*Auth*.java", "*Security*.java"]
+    }
+  ]
+}

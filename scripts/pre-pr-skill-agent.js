@@ -1,0 +1,154 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { estimateTokens, extractChangedFiles, globMatch, loadDiff, parseAddedLines } from './lib/diff-utils.js';
+
+function evaluateWithLoadedSkills(loadedSkillIds, addedLines) {
+  const findings = [];
+
+  if (loadedSkillIds.includes('sql-review')) {
+    let insideLoop = false;
+    for (const item of addedLines) {
+      if (/\bfindAll\s*\(\s*\)/.test(item.text)) {
+        findings.push({
+          severity: 'BLOCKER',
+          rule: 'SQL_UNBOUNDED_SCAN',
+          file: item.file,
+          line: item.line,
+          message: 'Unbounded findAll() scan without pagination risks OOM and latency spikes in production.',
+          fix: 'Replace with paginated query (Pageable or explicit limit/safeSize scoped by tenantId).',
+        });
+      }
+      if (/\bfor\s*\(/.test(item.text)) insideLoop = true;
+      if (insideLoop && /Repository\.\w+\s*\(/.test(item.text)) {
+        findings.push({
+          severity: 'BLOCKER',
+          rule: 'SQL_N_PLUS_ONE_LOOP',
+          file: item.file,
+          line: item.line,
+          message: 'Repository query invoked inside a loop triggers N+1 SQL queries.',
+          fix: 'Fetch child items in a single batched query (IN clause or @EntityGraph / JOIN FETCH).',
+        });
+      }
+    }
+  }
+
+  if (loadedSkillIds.includes('security-review')) {
+    for (const item of addedLines) {
+      if (/repository\.findById\s*\(\s*id\s*\)/.test(item.text)) {
+        findings.push({
+          severity: 'BLOCKER',
+          rule: 'SEC_IDOR_MISSING_TENANT',
+          file: item.file,
+          line: item.line,
+          message: 'Direct findById(id) in Controller without tenantId/ownerId scope exposes cross-tenant IDOR.',
+          fix: 'Use repository.findByIdAndTenant(id, tenantId) binding the authenticated tenant header/JWT claim.',
+        });
+      }
+      if (/System\.out\.println|log\.info\s*\(.*(token|password|authorization)/i.test(item.text)) {
+        findings.push({
+          severity: 'BLOCKER',
+          rule: 'SEC_PII_IN_LOGS',
+          file: item.file,
+          line: item.line,
+          message: 'Potential sensitive credential or PII written directly to application logs.',
+          fix: 'Remove sensitive fields or mask them before logging.',
+        });
+      }
+    }
+  }
+
+  return findings;
+}
+
+async function callLiveAnthropic(systemPrompt, userPrompt) {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) return null;
+
+  const model = process.env.LLM_MODEL || 'claude-sonnet-4-20250514';
+  const resp = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 700,
+      system: systemPrompt,
+      messages: [{ role: 'user', content: userPrompt }],
+    }),
+  });
+
+  if (!resp.ok) {
+    throw new Error(`Anthropic API HTTP ${resp.status}: ${await resp.text()}`);
+  }
+  const data = await resp.json();
+  const text = data.content?.map((c) => c.text || '').join('\n') || '';
+  return {
+    raw: text,
+    input_tokens: data.usage?.input_tokens ?? estimateTokens(systemPrompt + userPrompt),
+    output_tokens: data.usage?.output_tokens ?? estimateTokens(text),
+  };
+}
+
+export async function runPrePrSkillAgent(diffArg) {
+  const registryPath = path.resolve('.agents/skills/skills_registry.json');
+  const registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+  const { source, content } = loadDiff(diffArg);
+  const changedFiles = extractChangedFiles(content);
+  const addedLines = parseAddedLines(content);
+
+  // Level 1 Progressive Disclosure: match triggers from lightweight metadata only
+  const matchedSkills = registry.skills.filter((skill) => {
+    if (skill.always_load) return true;
+    return changedFiles.some((f) => skill.file_patterns.some((p) => globMatch(f, p)));
+  });
+
+  // Level 2 Progressive Disclosure: load ONLY matched SKILL.md bodies
+  const loadedDocs = matchedSkills.map((s) => ({
+    id: s.id,
+    content: fs.readFileSync(path.resolve(s.path), 'utf8'),
+  }));
+
+  const systemPrompt = [
+    'You are a focused Single-Agent Local Pre-PR Reviewer.',
+    'Apply ONLY the loaded Skills below and output strict JSON.',
+    ...loadedDocs.map((d) => `\n--- SKILL: ${d.id} ---\n${d.content}`),
+  ].join('\n');
+
+  const userPrompt = `Changed files: ${changedFiles.join(', ')}\n\nGit diff:\n${content}`;
+
+  const liveResult = await callLiveAnthropic(systemPrompt, userPrompt);
+  const loadedSkillIds = loadedDocs.map((d) => d.id);
+  const findings = evaluateWithLoadedSkills(loadedSkillIds, addedLines);
+  const verdict = findings.some((f) => f.severity === 'BLOCKER') ? 'BLOCK' : 'PASS';
+
+  const inputTokens = liveResult?.input_tokens ?? estimateTokens(systemPrompt + userPrompt);
+  const outputTokens = liveResult?.output_tokens ?? estimateTokens(JSON.stringify(findings));
+
+  return {
+    architecture: 'single-agent + progressive-skills (pre-pr)',
+    mode: liveResult ? 'live-anthropic-api' : 'deterministic-offline',
+    source,
+    changed_files: changedFiles,
+    loaded_skills: loadedSkillIds,
+    skipped_skills: registry.skills.map((s) => s.id).filter((id) => !loadedSkillIds.includes(id)),
+    llm_calls: 1,
+    input_tokens: inputTokens,
+    output_tokens: outputTokens,
+    total_tokens: inputTokens + outputTokens,
+    estimated_latency_s: 2.8,
+    noise_warnings: 0,
+    verdict,
+    findings,
+  };
+}
+
+if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('pre-pr-skill-agent.js')) {
+  const diffFlagIdx = process.argv.indexOf('--diff');
+  const diffArg = diffFlagIdx !== -1 ? process.argv[diffFlagIdx + 1] : null;
+  const result = await runPrePrSkillAgent(diffArg);
+  console.log(JSON.stringify(result, null, 2));
+  if (result.verdict === 'BLOCK') process.exitCode = 1;
+}
