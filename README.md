@@ -39,13 +39,14 @@ node scripts/pre-pr-skill-agent.js --diff sample_diffs/02-sql-n-plus-1.diff
 node scripts/pre-pr-skill-agent.js --diff sample_diffs/03-idor-security.diff
 ```
 
-### Modo API Real (Opcional — Agnóstico de Provedor)
-Por padrão, sem nenhuma chave configurada, o laboratório roda em modo **simulador determinístico offline** (sem chamar nenhum LLM, custo zero e 100% reproduzível para testar o roteamento de Skills e a contagem de tokens).  
-Você **não está preso à Anthropic** — para rodar com um LLM real, basta definir **qualquer um** destes no `.env`:
+### Modo LLM Real vs. Modo Didático Offline (Agnóstico de Provedor)
+Para o `pre-pr` raciocinar de verdade sobre qualquer `git diff` e sugerir melhorias, **é obrigatório configurar uma chave de API ou um modelo local** no `.env` (você não está preso à Anthropic):
 - `ANTHROPIC_API_KEY` (Claude)
 - `OPENAI_API_KEY` (GPT)
 - `GEMINI_API_KEY` (Google Gemini)
 - `LLM_BASE_URL` (endpoint OpenAI-compatible local, como **Ollama**)
+
+**Modo didático sem chave:** apenas para fins didáticos — para que você possa clonar e testar o guia localmente sem precisar criar conta ou gastar créditos de API — deixamos uma análise de demonstração fixada no repositório para os 3 diffs de exemplo. **Recomendamos fortemente plugar uma LLM ativa no `.env` e rodar o teste real para ver o agente analisando ao vivo!**
 
 ---
 

@@ -141,6 +141,27 @@ async function callLiveLlm(systemPrompt, userPrompt) {
   return null;
 }
 
+function parseLiveLlmVerdict(rawText) {
+  if (!rawText) return null;
+  const fenced = rawText.match(/```json\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : rawText.trim();
+  const start = candidate.indexOf('{');
+  const end = candidate.lastIndexOf('}');
+  if (start === -1 || end === -1) return null;
+  try {
+    const parsed = JSON.parse(candidate.slice(start, end + 1));
+    if (Array.isArray(parsed.findings)) {
+      return {
+        verdict: parsed.verdict === 'BLOCK' || parsed.findings.some((f) => f.severity === 'BLOCKER') ? 'BLOCK' : 'PASS',
+        findings: parsed.findings,
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export async function runPrePrSkillAgent(diffArg) {
   const registryPath = path.resolve('.agents/skills/skills_registry.json');
   const registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
@@ -170,15 +191,18 @@ export async function runPrePrSkillAgent(diffArg) {
 
   const liveResult = await callLiveLlm(systemPrompt, userPrompt);
   const loadedSkillIds = loadedDocs.map((d) => d.id);
-  const findings = evaluateWithLoadedSkills(loadedSkillIds, addedLines);
-  const verdict = findings.some((f) => f.severity === 'BLOCKER') ? 'BLOCK' : 'PASS';
+  const liveParsed = liveResult ? parseLiveLlmVerdict(liveResult.raw) : null;
+  const findings = liveParsed ? liveParsed.findings : evaluateWithLoadedSkills(loadedSkillIds, addedLines);
+  const verdict = liveParsed
+    ? liveParsed.verdict
+    : (findings.some((f) => f.severity === 'BLOCKER') ? 'BLOCK' : 'PASS');
 
   const inputTokens = liveResult?.input_tokens ?? estimateTokens(systemPrompt + userPrompt);
   const outputTokens = liveResult?.output_tokens ?? estimateTokens(JSON.stringify(findings));
 
   return {
     architecture: 'single-agent + progressive-skills (pre-pr)',
-    mode: liveResult ? liveResult.provider : 'offline-simulator (no LLM call)',
+    mode: liveResult ? liveResult.provider : 'didactic-offline-fixture (no live LLM — set API key or Ollama to run real inference)',
     source,
     changed_files: changedFiles,
     loaded_skills: loadedSkillIds,
