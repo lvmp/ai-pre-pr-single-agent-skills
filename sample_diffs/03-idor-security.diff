@@ -1,0 +1,18 @@
+diff --git a/src/main/java/com/napraticadev/orders/OrderController.java b/src/main/java/com/napraticadev/orders/OrderController.java
+index 3333333..4444444 100644
+--- a/src/main/java/com/napraticadev/orders/OrderController.java
++++ b/src/main/java/com/napraticadev/orders/OrderController.java
+@@ -26,11 +26,11 @@ public class OrderController {
+ 
+     @GetMapping("/{id}")
+     public Order getOrder(
+-            @PathVariable Long id,
+-            @RequestHeader("X-Tenant-Id") String tenantId
++            @PathVariable Long id
+     ) {
+-        return repository.findByIdAndTenant(id, tenantId)
++        // IDOR vulnerability: fetches any tenant's order by raw ID
++        return repository.findById(id)
+                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+     }
+ }

@@ -1,0 +1,18 @@
+services:
+  lab:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai-pre-pr-single-agent-skills-lab
+    working_dir: /workspace
+    environment:
+      # Optional: set ANTHROPIC_API_KEY in .env to run against live Claude API.
+      # Without it, the lab runs in deterministic offline mode with real token/rule accounting.
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - LLM_MODEL=${LLM_MODEL:-claude-sonnet-4-20250514}
+    volumes:
+      - .:/workspace
+      - gradle-cache:/home/gradle/.gradle
+
+volumes:
+  gradle-cache:

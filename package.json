@@ -1,0 +1,14 @@
+{
+  "name": "ai-pre-pr-single-agent-skills",
+  "version": "1.0.0",
+  "description": "Na Pratica, Dev / In Practice, Dev — Technical Guide: 1 Agent + Skills vs Multi-Agents for Local Pre-Commit / Pre-PR Review (Java 21 + Spring Boot + Docker)",
+  "type": "module",
+  "scripts": {
+    "hook:multi": "node scripts/multi-agent-hook.js",
+    "hook:generic": "node scripts/generic-single-hook.js",
+    "pre-commit": "node scripts/pre-commit-deterministic.js",
+    "pre-pr": "node scripts/pre-pr-skill-agent.js",
+    "bench": "node scripts/benchmark.js",
+    "demo": "node scripts/benchmark.js --scenarios"
+  }
+}

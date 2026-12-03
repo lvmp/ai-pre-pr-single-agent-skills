@@ -1,0 +1,60 @@
+# 1 Agente + Skills vs. Multi-Agentes: Revisão Local Antes do Commit/PR
+
+> Guia Técnico Prático dos canais **[Na Prática, Dev (`@NaPraticaDev`)](https://www.youtube.com/@NaPraticaDev)** e **[In Practice, Dev (`@InPracticeDev`)](https://www.youtube.com/@InPracticeDev)**.  
+> Stack: **Java 21 + Spring Boot 3.5.6 (Gradle)** + **Hooks/Agente em Node.js** + **Docker-first** (zero necessidade de instalar JDK, Gradle ou Node na sua máquina).
+
+---
+
+## Como Rodar em 1 Comando (Sem Instalar JDK/Gradle/Node)
+
+Pré-requisito único: **Docker**.
+
+```bash
+# 1. Rodar os 3 cenários reais + benchmark comparativo completo
+docker compose run --rm lab npm run demo
+
+# 2. Rodar os testes JUnit 5 do projeto Java 21 / Spring Boot dentro do container
+docker compose run --rm lab gradle test --no-daemon
+
+# 3. Testar cada estágio isoladamente
+docker compose run --rm lab npm run pre-commit -- --diff sample_diffs/01-secret-leak.diff
+docker compose run --rm lab npm run pre-pr -- --diff sample_diffs/02-sql-n-plus-1.diff
+docker compose run --rm lab npm run pre-pr -- --diff sample_diffs/03-idor-security.diff
+```
+
+### Modo API Real (Opcional)
+Por padrão, o laboratório roda em modo **determinístico offline** (custo zero, 100% reproduzível).  
+Para rodar contra a API real da Anthropic, defina `ANTHROPIC_API_KEY` no `.env` e execute `pre-pr`.
+
+---
+
+## Como Destruir o Ambiente (Máquina 100% Limpa)
+
+```bash
+docker compose down --rmi local -v
+```
+
+Remove container, imagem local e volume de cache do Gradle sem deixar nenhum resíduo no seu sistema.
+
+---
+
+## Evolução Passo a Passo (Branches do Vídeo)
+
+Acompanhe cada etapa da arquitetura trocando de branch com `git checkout <branch>`:
+
+| Passo | Branch | O que você vê nesta etapa |
+| :---: | :--- | :--- |
+| **01** | `01-problema-multi-agentes` | Pipeline com **4 agentes encadeados** no `pre-commit`: explosão de tokens por repetição de contexto/handoffs, latência alta e fadiga de `--no-verify`. |
+| **02** | `02-agente-generico-monolitico` | Troca para **1 agente genérico** com prompt monolítico no `pre-commit`: reduz chamadas, mas ainda carrega regras irrelevantes e gera ruído em commits WIP. |
+| **03** | `03-pre-commit-deterministico` | **Fronteira de Ouro:** separa o que é determinístico (`pre-commit` em `< 1s`, zero LLM, pegando secrets vazados) do que exige raciocínio. |
+| **04** | `04-skills-progressive-disclosure` | Introdução da pasta `.agents/skills/` com **Progressive Disclosure** (carrega apenas `sql-review` ou `security-review` conforme os arquivos do `git diff`) + contrato estrito `BLOCKER` vs `WARNING`. |
+| **05** | `05-benchmark-e-solucao-final` | Solução completa + **benchmark reproduzível** (`npm run demo`) comparando todas as arquiteturas nos 3 cenários reais (`01-secret-leak`, `02-sql-n-plus-1`, `03-idor-security`). |
+
+---
+
+## Fontes Oficiais
+
+- Anthropic Engineering — *Building Effective Agents*: https://www.anthropic.com/engineering/building-effective-agents
+- Anthropic Engineering — *How we built our multi-agent research system*: https://www.anthropic.com/engineering/multi-agent-research-system
+- Anthropic Engineering — *Equipping agents for the real world with Agent Skills*: https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills
+- Git Documentation — *Customizing Git (Git Hooks)*: https://git-scm.com/book/en/v2/Customizing-Git-Git-Hooks
