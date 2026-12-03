@@ -60,36 +60,85 @@ function evaluateWithLoadedSkills(loadedSkillIds, addedLines) {
   return findings;
 }
 
-async function callLiveAnthropic(systemPrompt, userPrompt) {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return null;
-
-  const model = process.env.LLM_MODEL || 'claude-sonnet-4-20250514';
-  const resp = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 700,
-      system: systemPrompt,
-      messages: [{ role: 'user', content: userPrompt }],
-    }),
-  });
-
-  if (!resp.ok) {
-    throw new Error(`Anthropic API HTTP ${resp.status}: ${await resp.text()}`);
+async function callLiveLlm(systemPrompt, userPrompt) {
+  // Provider-agnostic: supports Anthropic (Claude), OpenAI/Ollama (GPT/local), or Google (Gemini)
+  if (process.env.ANTHROPIC_API_KEY) {
+    const model = process.env.LLM_MODEL || 'claude-sonnet-4-20250514';
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': process.env.ANTHROPIC_API_KEY,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 700,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: userPrompt }],
+      }),
+    });
+    if (!resp.ok) throw new Error(`Anthropic API HTTP ${resp.status}: ${await resp.text()}`);
+    const data = await resp.json();
+    const text = data.content?.map((c) => c.text || '').join('\n') || '';
+    return {
+      provider: `live-anthropic (${model})`,
+      raw: text,
+      input_tokens: data.usage?.input_tokens ?? estimateTokens(systemPrompt + userPrompt),
+      output_tokens: data.usage?.output_tokens ?? estimateTokens(text),
+    };
   }
-  const data = await resp.json();
-  const text = data.content?.map((c) => c.text || '').join('\n') || '';
-  return {
-    raw: text,
-    input_tokens: data.usage?.input_tokens ?? estimateTokens(systemPrompt + userPrompt),
-    output_tokens: data.usage?.output_tokens ?? estimateTokens(text),
-  };
+
+  if (process.env.OPENAI_API_KEY || process.env.LLM_BASE_URL) {
+    const baseUrl = (process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
+    const model = process.env.LLM_MODEL || 'gpt-4.1-mini';
+    const headers = { 'content-type': 'application/json' };
+    if (process.env.OPENAI_API_KEY) headers.authorization = `Bearer ${process.env.OPENAI_API_KEY}`;
+    const resp = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+      }),
+    });
+    if (!resp.ok) throw new Error(`OpenAI-compatible API HTTP ${resp.status}: ${await resp.text()}`);
+    const data = await resp.json();
+    const text = data.choices?.[0]?.message?.content || '';
+    return {
+      provider: `live-openai-compatible (${model})`,
+      raw: text,
+      input_tokens: data.usage?.prompt_tokens ?? estimateTokens(systemPrompt + userPrompt),
+      output_tokens: data.usage?.completion_tokens ?? estimateTokens(text),
+    };
+  }
+
+  if (process.env.GEMINI_API_KEY) {
+    const model = process.env.LLM_MODEL || 'gemini-2.5-flash';
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      }),
+    });
+    if (!resp.ok) throw new Error(`Gemini API HTTP ${resp.status}: ${await resp.text()}`);
+    const data = await resp.json();
+    const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('\n') || '';
+    return {
+      provider: `live-gemini (${model})`,
+      raw: text,
+      input_tokens: data.usageMetadata?.promptTokenCount ?? estimateTokens(systemPrompt + userPrompt),
+      output_tokens: data.usageMetadata?.candidatesTokenCount ?? estimateTokens(text),
+    };
+  }
+
+  return null;
 }
 
 export async function runPrePrSkillAgent(diffArg) {
@@ -119,7 +168,7 @@ export async function runPrePrSkillAgent(diffArg) {
 
   const userPrompt = `Changed files: ${changedFiles.join(', ')}\n\nGit diff:\n${content}`;
 
-  const liveResult = await callLiveAnthropic(systemPrompt, userPrompt);
+  const liveResult = await callLiveLlm(systemPrompt, userPrompt);
   const loadedSkillIds = loadedDocs.map((d) => d.id);
   const findings = evaluateWithLoadedSkills(loadedSkillIds, addedLines);
   const verdict = findings.some((f) => f.severity === 'BLOCKER') ? 'BLOCK' : 'PASS';
@@ -129,7 +178,7 @@ export async function runPrePrSkillAgent(diffArg) {
 
   return {
     architecture: 'single-agent + progressive-skills (pre-pr)',
-    mode: liveResult ? 'live-anthropic-api' : 'deterministic-offline',
+    mode: liveResult ? liveResult.provider : 'offline-simulator (no LLM call)',
     source,
     changed_files: changedFiles,
     loaded_skills: loadedSkillIds,

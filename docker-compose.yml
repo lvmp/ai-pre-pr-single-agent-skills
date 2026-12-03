@@ -6,10 +6,14 @@ services:
     container_name: ai-pre-pr-single-agent-skills-lab
     working_dir: /workspace
     environment:
-      # Optional: set ANTHROPIC_API_KEY in .env to run against live Claude API.
-      # Without it, the lab runs in deterministic offline mode with real token/rule accounting.
+      # Optional: set ANY provider key in .env to call a live LLM (provider-agnostic):
+      # ANTHROPIC_API_KEY (Claude), OPENAI_API_KEY (GPT), GEMINI_API_KEY (Gemini), or LLM_BASE_URL (Ollama/local).
+      # Without any key, the lab runs in offline-simulator mode (0 LLM calls, reproducible token accounting).
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      - LLM_MODEL=${LLM_MODEL:-claude-sonnet-4-20250514}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
+      - LLM_MODEL=${LLM_MODEL:-}
     volumes:
       - .:/workspace
       - gradle-cache:/home/gradle/.gradle
