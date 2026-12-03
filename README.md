@@ -40,13 +40,19 @@ node scripts/pre-pr-skill-agent.js --diff sample_diffs/03-idor-security.diff
 ```
 
 ### Modo LLM Real vs. Modo Didático Offline (Agnóstico de Provedor)
-Para o `pre-pr` raciocinar de verdade sobre qualquer `git diff` e sugerir melhorias, **é obrigatório configurar uma chave de API ou um modelo local** no `.env` (você não está preso à Anthropic):
-- `ANTHROPIC_API_KEY` (Claude)
-- `OPENAI_API_KEY` (GPT)
-- `GEMINI_API_KEY` (Google Gemini)
-- `LLM_BASE_URL` (endpoint OpenAI-compatible local, como **Ollama**)
+Você tem **2 formas** de rodar o mesmo catálogo `.agents/skills/` com IA real:
 
-**Modo didático sem chave:** apenas para fins didáticos — para que você possa clonar e testar o guia localmente sem precisar criar conta ou gastar créditos de API — deixamos uma análise de demonstração fixada no repositório para os 3 diffs de exemplo. **Recomendamos fortemente plugar uma LLM ativa no `.env` e rodar o teste real para ver o agente analisando ao vivo!**
+1. **Zero `API_KEY` extra (se você já usa IDE ou CLI autenticado):**
+   - **Na IDE (GitHub Copilot, Cursor, Antigravity):** peça ao agente *"revise meu `git diff --staged` seguindo `.agents/skills/skills_registry.json`"* — ele aplica Progressive Disclosure e devolve `PASS`/`BLOCK` usando a assinatura que você já tem.
+   - **No terminal via CLI:** `claude -p` (Claude Code) ou `gemini -p` (Gemini CLI) usam seu login autenticado sem precisar de chave paga por token.
+
+2. **Via `API_KEY` ou Ollama local (ideal para Docker / CI headless):**
+   - `ANTHROPIC_API_KEY` (Claude)
+   - `OPENAI_API_KEY` (GPT)
+   - `GEMINI_API_KEY` (Google Gemini)
+   - `LLM_BASE_URL` (endpoint OpenAI-compatible local, como **Ollama**)
+
+**Modo didático sem chave:** apenas para fins didáticos — para que você possa clonar e testar o guia localmente sem precisar criar conta ou gastar créditos de API — deixamos uma análise de demonstração fixada no repositório para os 3 diffs de exemplo. **Recomendamos fortemente plugar uma LLM ativa (via IDE/CLI ou `.env`) e rodar o teste real para ver o agente analisando ao vivo!**
 
 ---
 
