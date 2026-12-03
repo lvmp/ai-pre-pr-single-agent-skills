@@ -5,7 +5,9 @@
 
 ---
 
-## Como Rodar em 1 Comando (Sem Instalar JDK/Gradle/Node)
+## Como Rodar
+
+### Opção 1 — 1 Comando via Docker (Sem Instalar JDK, Gradle ou Node)
 
 Pré-requisito único: **Docker**.
 
@@ -17,9 +19,24 @@ docker compose run --rm lab npm run demo
 docker compose run --rm lab gradle test --no-daemon
 
 # 3. Testar cada estágio isoladamente
-docker compose run --rm lab npm run pre-commit -- --diff sample_diffs/01-secret-leak.diff
-docker compose run --rm lab npm run pre-pr -- --diff sample_diffs/02-sql-n-plus-1.diff
-docker compose run --rm lab npm run pre-pr -- --diff sample_diffs/03-idor-security.diff
+docker compose run --rm lab node scripts/pre-commit-deterministic.js --diff sample_diffs/01-secret-leak.diff
+docker compose run --rm lab node scripts/pre-pr-skill-agent.js --diff sample_diffs/02-sql-n-plus-1.diff
+docker compose run --rm lab node scripts/pre-pr-skill-agent.js --diff sample_diffs/03-idor-security.diff
+```
+
+### Opção 2 — Rodar Localmente (Se Você Já Tem Java 21, Gradle e Node 20+)
+
+```bash
+# 1. Rodar os 3 cenários reais + benchmark comparativo
+npm run demo
+
+# 2. Rodar os testes JUnit 5 do projeto Java 21 / Spring Boot
+gradle test
+
+# 3. Testar cada estágio isoladamente
+node scripts/pre-commit-deterministic.js --diff sample_diffs/01-secret-leak.diff
+node scripts/pre-pr-skill-agent.js --diff sample_diffs/02-sql-n-plus-1.diff
+node scripts/pre-pr-skill-agent.js --diff sample_diffs/03-idor-security.diff
 ```
 
 ### Modo API Real (Opcional)
